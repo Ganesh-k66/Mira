@@ -12,14 +12,44 @@ def read(folder, name):
             if line.strip():
                 yield json.loads(line)
 
-def prepare(tables):
-    # Build any lookup structures here. Each run uses one company size.
-    return tables
+    def prepare(tables):
+    tasks = {}
+    for row in tables["tasks"]:
+        tasks[(row["org"], row["id"])] = row  #task mach
+
+    staff_email = {}
+    for row in tables["staff"]:       
+        staff_email[(row["org"], row["id"])] = row["email"].lower() #mach email up-low case
+
+    rooms = {}
+    for name in TABLES:
+        if name == "tasks" or name == "staff":   #it contains all
+            continue
+        rooms[name] = {}
+        for row in tables[name]:
+           if "room" not in row:
+                continue
+           key = (row["org"], row["room"])
+           rooms[name].setdefault(key, []).append(row)
+
+    return {"tasks": tasks, "staff_email": staff_email, "rooms": rooms}
 
 def answer(question, context):
-    # Return the named groups in GUIDE.md. Include explicit None for null.
-    # Missing groups are unscored. An untouched starter earns no points.
+    q_at = datetime.fromisoformat(question["at"])
+    task = context["tasks"].get((question["org"], question["task"]))
+    if not task or datetime.fromisoformat(task["at"]) > q_at:
+        return {g: None for g in GROUPS}
+
+    access_rows = context["rooms"].get("access", {}).get((question["org"], task["room"]), [])
+    logs = [
+        a for a in access_rows
+        if a.get("viewer") == question["viewer"] and datetime.fromisoformat(a["at"]) <= q_at
+    ]
+    if not logs or max(logs, key=lambda a: datetime.fromisoformat(a["at"])).get("state") != "grant":
+        return {g: None for g in GROUPS}
+
     return {}
+    
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
